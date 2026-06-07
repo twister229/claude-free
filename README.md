@@ -13,14 +13,19 @@ v0 in progress. Working today:
 
 - Gateway with `/v1/messages` (Anthropic), `/v1/chat/completions` (OpenAI), `/v1/models`
 - **OpenRouter** adapter (API key)
+- **Windsurf** adapter (reverse-engineered free tier) — vendored from
+  [WindsurfAPI](https://github.com/dwgx/WindsurfAPI) (MIT) via `git subtree` and
+  managed as a loopback child process behind a typed adapter boundary
 - Pre-stream failover across providers (the router tries the next provider only
   before the first token; once streaming starts it never silently retries)
-- Minimal local dashboard (provider health, key entry)
+- Minimal local dashboard (provider health, key/token entry)
 - `claude-free run` launcher + opt-in auto-configure
 
-Not yet wired: the **Windsurf** adapter (lands as a vendored subsystem forked
-from [WindsurfAPI](https://github.com/dwgx/WindsurfAPI), MIT). The dashboard shows
-it as "coming soon" until then.
+The Windsurf adapter downloads and runs the Windsurf Language Server binary on
+first use (inherited from the vendored upstream). It needs a Windsurf token from
+`windsurf.com/show-auth-token`. The reverse-engineered path is not verified end
+to end in CI (no LS binary / account in the test env); it is covered by adapter
+tests against a mock of the vendored server.
 
 ## Quick start
 

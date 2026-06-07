@@ -1,5 +1,6 @@
 import type { ProviderAdapter } from "../core/adapter.js";
 import { OpenRouterAdapter } from "../adapters/openrouter/adapter.js";
+import { WindsurfAdapter } from "../adapters/windsurf/adapter.js";
 import {
   loadConfig,
   saveConfig,
@@ -44,9 +45,23 @@ export function buildRegistry(config: Config = loadConfig()): BuiltRegistry {
         break;
       }
       case "windsurf": {
-        // Vendored Windsurf adapter not yet wired (subtree pending). Skip but
-        // surface it so the dashboard can show "coming soon" rather than lie.
-        unimplemented.push("windsurf");
+        adapters.push(
+          new WindsurfAdapter({
+            ...(pc.credential !== undefined ? { token: pc.credential } : {}),
+            ...(typeof pc.options?.["lsBinaryPath"] === "string"
+              ? { lsBinaryPath: pc.options["lsBinaryPath"] as string }
+              : {}),
+            ...(typeof pc.options?.["dataDir"] === "string"
+              ? { dataDir: pc.options["dataDir"] as string }
+              : {}),
+            ...(typeof pc.options?.["baseUrl"] === "string"
+              ? { baseUrl: pc.options["baseUrl"] as string }
+              : {}),
+            onCredential: (value: string) => {
+              persistCredential(config, "windsurf", value);
+            },
+          }),
+        );
         break;
       }
       default:
