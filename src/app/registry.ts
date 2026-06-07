@@ -57,6 +57,11 @@ export function buildRegistry(config: Config = loadConfig()): BuiltRegistry {
             ...(typeof pc.options?.["baseUrl"] === "string"
               ? { baseUrl: pc.options["baseUrl"] as string }
               : {}),
+            // Consent persists in provider options; flipped by the dashboard.
+            lsDownloadConsent: () => {
+              const fresh = getProvider(config, "windsurf");
+              return fresh?.options?.["lsDownloadConsent"] === true;
+            },
             onCredential: (value: string) => {
               persistCredential(config, "windsurf", value);
             },
@@ -97,5 +102,21 @@ export function setProviderEnabled(
   const pc = getProvider(config, providerId);
   if (pc) pc.enabled = enabled;
   else config.providers.push({ id: providerId, enabled });
+  saveConfig(config);
+}
+
+/** Set a single provider option key and persist (0600). */
+export function setProviderOption(
+  config: Config,
+  providerId: string,
+  key: string,
+  value: unknown,
+): void {
+  let pc = getProvider(config, providerId);
+  if (!pc) {
+    pc = { id: providerId, enabled: false };
+    config.providers.push(pc);
+  }
+  pc.options = { ...(pc.options ?? {}), [key]: value };
   saveConfig(config);
 }

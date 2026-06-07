@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type { ProviderAdapter } from "../core/adapter.js";
 import type { Config } from "../config/config.js";
-import { persistCredential } from "../app/registry.js";
+import { persistCredential, setProviderOption } from "../app/registry.js";
 
 /**
  * Dashboard + config endpoints. Mounted by the gateway via `extraRoutes`.
@@ -62,13 +62,21 @@ export function makeDashboardRoutes(deps: DashboardDeps) {
 
     if (req.method === "GET" && url.pathname === "/dashboard/api/status") {
       const providers = await Promise.all(
-        deps.adapters.map(async (a) => ({
-          id: a.id,
-          health: await a.health(),
-          auth: await a.auth.status(),
-          capabilities: a.capabilities,
-          unimplemented: false,
-        })),
+        deps.adapters.map(async (a) => {
+          const pc = deps.config.providers.find((p) => p.id === a.id);
+          return {
+            id: a.id,
+            health: await a.health(),
+            auth: await a.auth.status(),
+            capabilities: a.capabilities,
+            unimplemented: false,
+            // Surface the Windsurf LS-download consent state for the UI.
+            lsDownloadConsent:
+              a.id === "windsurf"
+                ? pc?.options?.["lsDownloadConsent"] === true
+                : undefined,
+          };
+        }),
       );
       for (const id of deps.unimplemented) {
         providers.push({
@@ -77,6 +85,7 @@ export function makeDashboardRoutes(deps: DashboardDeps) {
           auth: { authenticated: false },
           capabilities: { tools: false, streaming: false, thinking: false },
           unimplemented: true,
+          lsDownloadConsent: undefined,
         });
       }
       sendJSON(res, 200, { endpoint: deps.endpointRef.value, providers });
@@ -114,6 +123,21 @@ export function makeDashboardRoutes(deps: DashboardDeps) {
         }
         const result = await adapter.auth.beginLogin();
         sendJSON(res, 200, { ok: true, url: result?.url });
+      } catch (e) {
+        sendJSON(res, 400, { error: { message: (e as Error).message } });
+      }
+      return true;
+    }
+
+    // First-run consent to let the Windsurf adapter download the Language
+    // Server binary. Persisted in provider options; the adapter reads it live.
+    if (req.method === "POST" && url.pathname === "/dashboard/api/ls-consent") {
+      try {
+        const body = await readJSON(req);
+        const provider = String(body.provider ?? "windsurf");
+        const approved = body.approved === true;
+        setProviderOption(deps.config, provider, "lsDownloadConsent", approved);
+        sendJSON(res, 200, { ok: true, approved });
       } catch (e) {
         sendJSON(res, 400, { error: { message: (e as Error).message } });
       }

@@ -23,9 +23,12 @@ v0 in progress. Working today:
 
 The Windsurf adapter downloads and runs the Windsurf Language Server binary on
 first use (inherited from the vendored upstream). It needs a Windsurf token from
-`windsurf.com/show-auth-token`. The reverse-engineered path is not verified end
-to end in CI (no LS binary / account in the test env); it is covered by adapter
-tests against a mock of the vendored server.
+`windsurf.com/show-auth-token`. The first-run binary download is gated behind an
+explicit consent step in the dashboard ("Allow download") — until you approve,
+the adapter refuses to spawn and the gateway fails over to another provider. The
+reverse-engineered path is not verified end to end in CI (no LS binary / account
+in the test env); it is covered by adapter tests against a mock of the vendored
+server.
 
 ## Quick start
 

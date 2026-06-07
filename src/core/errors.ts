@@ -40,6 +40,27 @@ export class LSSpawnError extends ClaudeFreeError {
   override readonly failoverEligible = true;
 }
 
+/**
+ * The Windsurf Language Server binary is not installed and downloading it
+ * requires explicit user consent (first-run gate). Failover-eligible so the
+ * gateway can still serve from another provider while the user decides.
+ */
+export class LSDownloadConsentRequired extends ClaudeFreeError {
+  readonly code = "ls_download_consent_required";
+  readonly httpStatus = 503;
+  override readonly failoverEligible = true;
+  /** Where the binary is expected, for the consent prompt. */
+  readonly binaryPath: string;
+
+  constructor(binaryPath: string) {
+    super(
+      `Windsurf Language Server not installed at ${binaryPath}. ` +
+        `Downloading it requires consent (see the dashboard).`,
+    );
+    this.binaryPath = binaryPath;
+  }
+}
+
 /** Every adapter in the chain is rate-limited. Carries the soonest reset. */
 export class AllProvidersRateLimited extends ClaudeFreeError {
   readonly code = "all_providers_rate_limited";

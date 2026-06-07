@@ -111,6 +111,12 @@
               <button class="secondary" data-login="${p.id}">Log in</button>
               <div class="err" id="msg-${p.id}"></div>
             </div>` : ""}
+          ${p.id === "windsurf" && p.lsDownloadConsent !== true ? `
+            <div class="connect">
+              <p class="muted">First run downloads the Windsurf Language Server binary to your machine.</p>
+              <button data-consent="${p.id}">Allow download</button>
+              <div class="err" id="consent-${p.id}"></div>
+            </div>` : ""}
         `;
         return wrap;
       }
@@ -156,6 +162,23 @@
               });
               if (r.url) window.open(r.url, "_blank");
               msg.className = "ok"; msg.textContent = "Login started.";
+            } catch (e) {
+              msg.className = "err"; msg.textContent = e.message;
+            }
+          });
+        }
+        for (const btn of document.querySelectorAll("[data-consent]")) {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-consent");
+            const msg = $(`#consent-${id}`);
+            try {
+              await api("/dashboard/api/ls-consent", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ provider: id, approved: true }),
+              });
+              msg.className = "ok"; msg.textContent = "Allowed. First request will download the binary.";
+              setTimeout(refresh, 400);
             } catch (e) {
               msg.className = "err"; msg.textContent = e.message;
             }

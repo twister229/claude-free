@@ -1,8 +1,9 @@
 import { test, expect, describe } from "bun:test";
 import { WindsurfAdapter } from "../src/adapters/windsurf/adapter.js";
-import { WindsurfAuthExpired, AdapterError } from "../src/core/errors.js";
+import { WindsurfAuthExpired, AdapterError, LSDownloadConsentRequired } from "../src/core/errors.js";
 import { simpleRequest } from "./helpers/mock-adapter.js";
 import { runConformance } from "./conformance.test.js";
+import { lsBinaryPresent } from "../src/adapters/windsurf/process.js";
 import type { AnthropicSSEEvent } from "../src/core/anthropic.js";
 
 async function drain(it: AsyncIterable<AnthropicSSEEvent>): Promise<AnthropicSSEEvent[]> {
@@ -127,3 +128,50 @@ describe("WindsurfAdapter", () => {
 runConformance("windsurf", () =>
   new WindsurfAdapter({ token: "t", baseUrl: "http://ws.local", fetchImpl: mockWindsurfFetch() }),
 );
+
+describe("WindsurfAdapter LS-download consent gate", () => {
+  // These tests only exercise the gate when the binary is genuinely absent on
+  // this machine. If a real LS binary happens to be installed, the gate is a
+  // no-op and we skip (the gate's job is only to guard the download).
+  const binaryHere = lsBinaryPresent();
+
+  test("denies spawn by default when binary missing (no silent download)", async () => {
+    if (binaryHere) return; // gate is a no-op when binary already present
+    // No baseUrl -> would spawn; no consent callback -> default deny.
+    const a = new WindsurfAdapter({ token: "t" });
+    let thrown: unknown;
+    try {
+      await drain(a.chatStream(simpleRequest(), new AbortController().signal));
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(LSDownloadConsentRequired);
+    expect((thrown as LSDownloadConsentRequired).failoverEligible).toBe(true);
+  });
+
+  test("consent error names the expected binary path", async () => {
+    if (binaryHere) return;
+    const a = new WindsurfAdapter({ token: "t", lsDownloadConsent: () => false });
+    let thrown: unknown;
+    try {
+      await drain(a.chatStream(simpleRequest(), new AbortController().signal));
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(LSDownloadConsentRequired);
+    expect((thrown as LSDownloadConsentRequired).binaryPath.length).toBeGreaterThan(0);
+  });
+
+  test("external baseUrl bypasses the gate (no local binary needed)", async () => {
+    // When pointed at an already-running server, no spawn -> no gate.
+    const a = new WindsurfAdapter({
+      token: "t",
+      baseUrl: "http://ws.local",
+      fetchImpl: mockWindsurfFetch(),
+    });
+    const events = await drain(
+      a.chatStream(simpleRequest("claude-opus-4.6"), new AbortController().signal),
+    );
+    expect(events[0]?.type).toBe("message_start");
+  });
+});

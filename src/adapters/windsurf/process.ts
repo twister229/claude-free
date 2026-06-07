@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -46,6 +47,33 @@ export function vendorEntrypoint(): string | null {
     join(__dirname, "..", "..", "..", "src", "adapters", "windsurf", "vendor", "src", "index.js"),
   ];
   return candidates.find((c) => existsSync(c)) ?? null;
+}
+
+/**
+ * Resolve where the Windsurf Language Server binary is expected, mirroring the
+ * vendored server's defaults (config.js: LS_BINARY_PATH env, else
+ * ~/.windsurf/<name> on macOS, /opt/windsurf/<name> on Linux).
+ */
+export function resolveLsBinaryPath(explicit?: string): string {
+  if (explicit) return explicit;
+  if (process.env["LS_BINARY_PATH"]) return process.env["LS_BINARY_PATH"]!;
+  const platform = process.platform;
+  const arch = process.arch;
+  if (platform === "win32") {
+    return join(homedir(), ".windsurf", "language_server_windows_x64.exe");
+  }
+  if (platform === "darwin") {
+    const name = arch === "arm64" ? "language_server_macos_arm" : "language_server_macos_x64";
+    return join(homedir(), ".windsurf", name);
+  }
+  // linux
+  const name = arch === "arm64" ? "language_server_linux_arm" : "language_server_linux_x64";
+  return join("/opt/windsurf", name);
+}
+
+/** Is the Language Server binary already present (no download needed)? */
+export function lsBinaryPresent(explicit?: string): boolean {
+  return existsSync(resolveLsBinaryPath(explicit));
 }
 
 /**

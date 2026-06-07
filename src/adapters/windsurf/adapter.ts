@@ -7,10 +7,12 @@ import type {
   ProviderAdapter,
 } from "../../core/adapter.js";
 import type { AnthropicRequest, AnthropicSSEEvent } from "../../core/anthropic.js";
-import { AdapterError, WindsurfAuthExpired } from "../../core/errors.js";
+import { AdapterError, WindsurfAuthExpired, LSDownloadConsentRequired } from "../../core/errors.js";
 import { parseSSE } from "../../translate/sse.js";
 import {
   startWindsurfProcess,
+  lsBinaryPresent,
+  resolveLsBinaryPath,
   type WindsurfProcessHandle,
   type WindsurfProcessOptions,
 } from "./process.js";
@@ -45,6 +47,13 @@ export interface WindsurfAdapterOptions {
   /** Auth token the user pasted (windsurf.com/show-auth-token). */
   token?: string;
   onCredential?: (value: string) => void;
+  /**
+   * First-run gate: the vendored server auto-downloads the Language Server
+   * binary if missing. We refuse to spawn until this returns true, so the
+   * download never happens without explicit consent. Defaults to deny.
+   * The dashboard flips this once the user approves.
+   */
+  lsDownloadConsent?: () => boolean | Promise<boolean>;
 }
 
 export class WindsurfAdapter implements ProviderAdapter {
@@ -59,6 +68,8 @@ export class WindsurfAdapter implements ProviderAdapter {
   private readonly internalApiKey: string;
   private readonly procOpts: WindsurfProcessOptions;
   private readonly onCredential: ((value: string) => void) | undefined;
+  private readonly lsDownloadConsent: (() => boolean | Promise<boolean>) | undefined;
+  private readonly explicitLsBinaryPath: string | undefined;
 
   private token: string | undefined;
   private externalBaseUrl: string | undefined;
@@ -72,6 +83,8 @@ export class WindsurfAdapter implements ProviderAdapter {
     this.externalBaseUrl = opts.baseUrl;
     this.token = opts.token;
     this.onCredential = opts.onCredential;
+    this.lsDownloadConsent = opts.lsDownloadConsent;
+    this.explicitLsBinaryPath = opts.lsBinaryPath;
     this.procOpts = {
       internalApiKey: this.internalApiKey,
       ...(opts.lsBinaryPath ? { lsBinaryPath: opts.lsBinaryPath } : {}),
@@ -193,6 +206,21 @@ export class WindsurfAdapter implements ProviderAdapter {
   private async ensureServer(): Promise<string> {
     if (this.externalBaseUrl) return this.externalBaseUrl;
     if (this.proc) return this.proc.baseUrl;
+
+    // First-run consent gate: the vendored server auto-downloads the Language
+    // Server binary if missing. Refuse to spawn until the user approves, so a
+    // network download never happens silently.
+    if (!lsBinaryPresent(this.explicitLsBinaryPath)) {
+      const approved = this.lsDownloadConsent
+        ? await this.lsDownloadConsent()
+        : false;
+      if (!approved) {
+        throw new LSDownloadConsentRequired(
+          resolveLsBinaryPath(this.explicitLsBinaryPath),
+        );
+      }
+    }
+
     if (!this.starting) {
       this.starting = startWindsurfProcess(this.procOpts, this.fetchImpl)
         .then(async (handle) => {
