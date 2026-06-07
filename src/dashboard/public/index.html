@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>claude-free</title>
+    <style>
+      :root {
+        --bg: #0f1115;
+        --panel: #171a21;
+        --border: #262b36;
+        --text: #e6e8ec;
+        --muted: #9aa3b2;
+        --green: #2ecc71;
+        --amber: #f5a623;
+        --red: #e74c3c;
+        --accent: #6c8cff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      header {
+        padding: 20px 24px;
+        border-bottom: 1px solid var(--border);
+      }
+      h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+      .sub { color: var(--muted); margin-top: 4px; font-size: 13px; }
+      main { padding: 24px; max-width: 720px; }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 18px 20px;
+        margin-bottom: 16px;
+      }
+      .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .name { font-weight: 600; }
+      .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 8px; }
+      .healthy { background: var(--green); }
+      .degraded { background: var(--amber); }
+      .rate_limited { background: var(--amber); }
+      .down { background: var(--red); }
+      .pill { font-size: 12px; color: var(--muted); }
+      input[type="password"], input[type="text"] {
+        background: #0c0e12; border: 1px solid var(--border); color: var(--text);
+        border-radius: 7px; padding: 8px 10px; width: 260px; font-size: 13px;
+      }
+      button {
+        background: var(--accent); color: #fff; border: 0; border-radius: 7px;
+        padding: 8px 14px; font-size: 13px; cursor: pointer;
+      }
+      button.secondary { background: #2a2f3a; }
+      .muted { color: var(--muted); }
+      code { background: #0c0e12; padding: 2px 6px; border-radius: 5px; font-size: 12px; }
+      .connect { margin-top: 8px; }
+      .err { color: var(--red); font-size: 12px; min-height: 16px; }
+      .ok { color: var(--green); font-size: 12px; min-height: 16px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>claude-free</h1>
+      <div class="sub" id="endpoint">loading…</div>
+    </header>
+    <main>
+      <div class="card">
+        <div class="name">Connect Claude Code</div>
+        <p class="muted connect" id="connect-hint"></p>
+      </div>
+
+      <div id="providers"></div>
+
+      <div class="card">
+        <div class="name">Models</div>
+        <div class="muted" id="models">loading…</div>
+      </div>
+    </main>
+
+    <script>
+      const $ = (sel) => document.querySelector(sel);
+
+      async function api(path, opts) {
+        const res = await fetch(path, opts);
+        if (!res.ok) throw new Error((await res.json()).error?.message || res.statusText);
+        return res.json();
+      }
+
+      function providerCard(p) {
+        const wrap = document.createElement("div");
+        wrap.className = "card";
+        const needsKey = p.auth?.needs === "api_key";
+        const needsLogin = p.auth?.needs === "login" || p.auth?.needs === "reauth";
+        wrap.innerHTML = `
+          <div class="row">
+            <div><span class="dot ${p.health.status}"></span><span class="name">${p.id}</span></div>
+            <div class="pill">${p.health.status}${p.health.detail ? " — " + p.health.detail : ""}</div>
+          </div>
+          ${p.unimplemented ? '<p class="muted">Coming soon (vendored adapter pending).</p>' : ""}
+          ${needsKey ? `
+            <div class="connect">
+              <input type="password" placeholder="API key" id="key-${p.id}" />
+              <button data-set="${p.id}">Save key</button>
+              <div class="err" id="msg-${p.id}"></div>
+            </div>` : ""}
+          ${needsLogin ? `
+            <div class="connect">
+              <button class="secondary" data-login="${p.id}">Log in</button>
+              <div class="err" id="msg-${p.id}"></div>
+            </div>` : ""}
+        `;
+        return wrap;
+      }
+
+      async function refresh() {
+        const status = await api("/dashboard/api/status");
+        $("#endpoint").textContent = `Gateway: ${status.endpoint}  ·  point Claude Code here with ANTHROPIC_BASE_URL`;
+        $("#connect-hint").innerHTML =
+          `Run <code>claude-free run</code> to launch Claude Code already wired to this gateway, ` +
+          `or set <code>ANTHROPIC_BASE_URL=${status.endpoint}</code> and <code>ANTHROPIC_API_KEY=any</code>.`;
+
+        const container = $("#providers");
+        container.innerHTML = "";
+        for (const p of status.providers) container.appendChild(providerCard(p));
+
+        for (const btn of document.querySelectorAll("[data-set]")) {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-set");
+            const val = $(`#key-${id}`).value;
+            const msg = $(`#msg-${id}`);
+            try {
+              await api("/dashboard/api/credential", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ provider: id, credential: val }),
+              });
+              msg.className = "ok"; msg.textContent = "Saved.";
+              setTimeout(refresh, 400);
+            } catch (e) {
+              msg.className = "err"; msg.textContent = e.message;
+            }
+          });
+        }
+        for (const btn of document.querySelectorAll("[data-login]")) {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-login");
+            const msg = $(`#msg-${id}`);
+            try {
+              const r = await api("/dashboard/api/login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ provider: id }),
+              });
+              if (r.url) window.open(r.url, "_blank");
+              msg.className = "ok"; msg.textContent = "Login started.";
+            } catch (e) {
+              msg.className = "err"; msg.textContent = e.message;
+            }
+          });
+        }
+
+        try {
+          const models = await api("/v1/models");
+          $("#models").textContent =
+            models.data.length === 0
+              ? "No models yet — connect a provider above."
+              : models.data.map((m) => m.id).join(", ");
+        } catch {
+          $("#models").textContent = "—";
+        }
+      }
+
+      refresh();
+      setInterval(refresh, 5000);
+    </script>
+  </body>
+</html>

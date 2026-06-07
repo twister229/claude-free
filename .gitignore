@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+
+# claude-free local config holds provider secrets — never commit
+.config/
+claude-free.config.json
+
+# vendored Windsurf LS data / binaries
+src/adapters/windsurf/vendor/**/data/
+*.tsbuildinfo
